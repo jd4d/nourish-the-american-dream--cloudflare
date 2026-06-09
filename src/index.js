@@ -1,15 +1,21 @@
 // Auction thermometer Worker
 // ---------------------------------------------------------------------------
-// PRODUCER / CONSUMER split (see README for the full rationale):
+// PRODUCER / CONSUMER split (see README):
+//   scheduled()  runs on the cron. The ONLY code that talks to RallyUp.
+//                Computes the total raised and writes a tiny JSON blob to KV.
+//   fetch()      runs on every website hit. ONLY reads KV. Never calls RallyUp.
 //
-//   scheduled()  runs on the cron in wrangler.toml. It is the ONLY code that
-//                talks to RallyUp. It computes the total raised and writes a
-//                tiny JSON blob to KV.
+// RallyUp API (base https://go.rallyup.com), confirmed from the Postman collection:
+//   POST /v1/token            -> auth (OAuth2 password grant + user-email/password headers)
+//   GET  /v2/api/listcampaigns-> { Result: { Items: [ {Id, AmountRaised, AmountGoal, ...} ] } }
+//   GET  /v3/api/auctionBids  -> [ { CampaignID, ItemId, BidAmount, BidStatus, ... } ]
 //
-//   fetch()      runs on every website hit. It ONLY reads KV. It never calls
-//                RallyUp, so no visitor ever pays RallyUp's latency or sees its
-//                errors, and RallyUp is hit exactly once per cron tick no matter
-//                how much traffic the site gets.
+// REVENUE_SOURCE (wrangler.toml [vars]) picks the strategy:
+//   "campaigns" (default, recommended) — sum AmountRaised across the configured
+//       campaign IDs. This is RallyUp's own total: auction winning bids PLUS
+//       donations / fund-a-need / buy-now. Truest "progress toward the $5M goal".
+//   "auction" — auction revenue only: sum BidAmount where BidStatus == "Winning"
+//       (the current top bid per item). Misses non-auction donations.
 // ---------------------------------------------------------------------------
 
 const KV_KEY = "progress";
@@ -18,118 +24,130 @@ export default {
   // ── CONSUMER: the browser hits this. KV read only. ──
   async fetch(request, env) {
     const headers = corsHeaders(request, env);
+    if (request.method === "OPTIONS") return new Response(null, { headers });
 
-    // Answer CORS preflight (harmless here, but correct if you ever POST).
-    if (request.method === "OPTIONS") {
-      return new Response(null, { headers });
-    }
-
-    const goal = Number(env.GOAL ?? 0);
     const cached = await env.THERMOMETER.get(KV_KEY);
-
-    // Fallback before the first successful cron run (e.g. right after deploy).
-    const body =
-      cached ?? JSON.stringify({ raised: 0, goal, updatedAt: null, stale: true });
-
-    return new Response(body, { headers });
+    const fallback = JSON.stringify({
+      raised: 0,
+      goal: Number(env.GOAL) || 0,
+      updatedAt: null,
+      stale: true,
+    });
+    return new Response(cached ?? fallback, { headers });
   },
 
   // ── PRODUCER: only the cron triggers this. The only caller of RallyUp. ──
   async scheduled(event, env, ctx) {
     try {
-      const raised = await getTotalRaised(env);
+      const { raised, goal } = await getTotalRaised(env);
       const payload = JSON.stringify({
         raised,
-        goal: Number(env.GOAL ?? 0),
+        goal: goal ?? Number(env.GOAL) ?? 0,
         updatedAt: new Date().toISOString(),
         stale: false,
       });
       await env.THERMOMETER.put(KV_KEY, payload);
-      console.log(`Refreshed: $${raised.toLocaleString()} of $${env.GOAL}`);
+      console.log(`Refreshed: raised=${raised} goal=${goal ?? env.GOAL}`);
     } catch (err) {
       // RallyUp hiccup? Do NOT overwrite KV — the last good value keeps serving.
-      console.error("RallyUp refresh failed; keeping previous KV value:", err);
+      console.error("RallyUp refresh failed; keeping previous KV value:", err?.stack || err);
     }
   },
 };
 
 // ---------------------------------------------------------------------------
-// RallyUp integration. Confirm the exact paths / field names against your
-// authenticated RallyUp v2 API docs, then delete whichever of the two
-// getTotalRaised strategies you don't use.
+// RallyUp integration
 // ---------------------------------------------------------------------------
 
 async function getTotalRaised(env) {
   const token = await getToken(env);
+  const ids = parseIds(env.RALLYUP_CAMPAIGN_IDS); // Set<number> or null (= all)
+  const source = (env.REVENUE_SOURCE || "campaigns").toLowerCase();
 
-  // PREFERRED if RallyUp exposes a campaign-level total: it already accounts
-  // for buy-now purchases, fund-a-need, retracted bids, etc., and will match
-  // RallyUp's own thermometer. Uncomment and adjust if available:
-  //
-  // const res = await rallyup(env, `/v1/campaigns/${env.RALLYUP_CAMPAIGN_ID}`, token);
-  // const data = await res.json();
-  // return Number(data.totalRaised ?? 0);
-
-  // FALLBACK: sum the current high bid across every auction item, paginating.
-  // Runs in the background, so looping pages is fine — no user is waiting.
-  let total = 0;
-  let page = 1;
-  const perPage = 100;
-
-  while (true) {
-    const res = await rallyup(
-      env,
-      `/v1/campaigns/${env.RALLYUP_CAMPAIGN_ID}/items?page=${page}&perPage=${perPage}`,
-      token
-    );
-    const data = await res.json();
-    const items = Array.isArray(data) ? data : data.items ?? [];
-    if (items.length === 0) break;
-
-    for (const item of items) {
-      // Sum the CURRENT HIGH BID — not the starting bid, not bid history.
-      // Confirm the real field name (currentBid / highBid / winningBid …).
-      total += Number(item.currentBid ?? 0);
+  if (source === "auction") {
+    // Auction-only: sum the current winning bid on each item.
+    const data = await rallyupJson(env, "/v3/api/auctionBids", token);
+    const bids = Array.isArray(data) ? data : data.Result?.Items ?? data.Result ?? [];
+    let raised = 0;
+    for (const b of bids) {
+      if (b.BidStatus !== "Winning") continue; // one winning bid per item = money owed
+      if (ids && !ids.has(Number(b.CampaignID))) continue;
+      raised += Number(b.BidAmount) || 0;
     }
-
-    if (items.length < perPage) break;
-    page++;
+    return { raised, goal: null };
   }
 
-  return total;
+  // Default "campaigns": RallyUp's own total raised, summed across our campaign(s).
+  const data = await rallyupJson(env, "/v2/api/listcampaigns", token);
+  const items = data.Result?.Items ?? [];
+  let raised = 0;
+  let goal = 0;
+  for (const c of items) {
+    if (ids && !ids.has(Number(c.Id))) continue; // skip unrelated/test campaigns
+    raised += Number(c.AmountRaised) || 0;
+    goal += Number(c.AmountGoal) || 0;
+  }
+  // GOAL="auto" -> use the summed RallyUp goal; otherwise the fixed GOAL var wins.
+  const auto = String(env.GOAL).toLowerCase() === "auto";
+  return { raised, goal: auto ? goal : null };
 }
 
-// Exchange org API credentials for a bearer token (RallyUp tokens last ~7 days;
-// minting fresh each cron run — at most a few dozen times a day — avoids any
-// token-expiry bookkeeping).
+// POST /v1/token — OAuth2 password grant. We mirror the Postman request exactly:
+// both the user-email/user-password headers AND the urlencoded grant body.
+// Minting fresh each cron run (a few dozen/day) avoids token-expiry bookkeeping.
 async function getToken(env) {
+  const email = env.RALLYUP_USER_EMAIL;
+  const password = env.RALLYUP_USER_PASSWORD;
+  if (!email || !password) throw new Error("Missing RALLYUP_USER_EMAIL / RALLYUP_USER_PASSWORD");
+
   const res = await fetch(`${env.RALLYUP_API_BASE}/v1/token`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      // Field names per RallyUp docs (likely apiKey/apiSecret or client_id/secret).
-      apiKey: env.RALLYUP_API_KEY,
-      apiSecret: env.RALLYUP_API_SECRET,
-    }),
+    headers: {
+      "user-email": email,
+      "user-password": password,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({ grant_type: "password", username: email, password }),
   });
-  if (!res.ok) throw new Error(`Token request failed: ${res.status}`);
-  const data = await res.json();
-  const token = data.token ?? data.access_token;
-  if (!token) throw new Error("No token in RallyUp response");
+
+  const raw = await res.text();
+  if (!res.ok) throw new Error(`Token request failed: ${res.status} ${raw.slice(0, 200)}`);
+
+  // The token endpoint's example response was empty, so parse defensively:
+  // handle OAuth2 JSON ({access_token}), RallyUp's {Result} wrapper, or a raw string.
+  let token;
+  try {
+    const j = JSON.parse(raw);
+    token =
+      j.access_token ||
+      j.token ||
+      (typeof j.Result === "string" ? j.Result : j.Result?.access_token || j.Result?.token);
+  } catch {
+    token = raw.trim(); // plain-text token
+  }
+  if (!token) throw new Error(`No token in response. First 200 chars: ${raw.slice(0, 200)}`);
   return token;
 }
 
-async function rallyup(env, path, token) {
+async function rallyupJson(env, path, token) {
   const res = await fetch(`${env.RALLYUP_API_BASE}${path}`, {
-    headers: { Authorization: `Bearer ${token}` },
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
   });
-  if (!res.ok) throw new Error(`RallyUp ${path} failed: ${res.status}`);
-  return res;
+  const raw = await res.text();
+  if (!res.ok) throw new Error(`RallyUp ${path} failed: ${res.status} ${raw.slice(0, 200)}`);
+  return JSON.parse(raw);
+}
+
+function parseIds(str) {
+  const ids = (str || "")
+    .split(",")
+    .map((x) => Number(x.trim()))
+    .filter((n) => Number.isFinite(n) && n > 0);
+  return ids.length ? new Set(ids) : null; // null = include all campaigns
 }
 
 // ---------------------------------------------------------------------------
-// CORS: only echo back an Allow-Origin when the caller's Origin is on the
-// allow-list in wrangler.toml. Keeps the endpoint usable only from your site.
+// CORS: echo Allow-Origin only for callers on the wrangler.toml allow-list.
 // ---------------------------------------------------------------------------
 function corsHeaders(request, env) {
   const allowed = (env.ALLOWED_ORIGINS ?? "")
@@ -144,7 +162,6 @@ function corsHeaders(request, env) {
     "Access-Control-Allow-Origin": allowOrigin,
     "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Vary": "Origin",
-    // Let the browser/edge soak repeat hits too — belt and suspenders on top of KV.
     "Cache-Control": "public, max-age=60",
   };
 }

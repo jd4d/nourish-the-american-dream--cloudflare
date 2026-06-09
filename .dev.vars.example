@@ -2,5 +2,9 @@
 # for LOCAL development with `wrangler dev`. In production these two secrets are
 # stored in Cloudflare via `wrangler secret put` instead — they are NOT read
 # from this file in the cloud.
-RALLYUP_API_KEY="your-rallyup-api-key"
-RALLYUP_API_SECRET="your-rallyup-api-secret"
+#
+# These are RallyUp account login credentials, used to mint a 7-day API token.
+# Prefer a DEDICATED RallyUp user (read-only if possible) over a personal admin
+# login, since this credential is stored server-side and used unattended.
+RALLYUP_USER_EMAIL="api-user@yourorg.org"
+RALLYUP_USER_PASSWORD="your-rallyup-password"

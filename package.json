@@ -11,8 +11,8 @@
     "cron:test": "curl -s 'http://localhost:8787/__scheduled?cron=0+*+*+*+*' && echo",
     "tail": "wrangler tail",
     "kv:create": "wrangler kv namespace create THERMOMETER",
-    "secret:key": "wrangler secret put RALLYUP_API_KEY",
-    "secret:secret": "wrangler secret put RALLYUP_API_SECRET"
+    "secret:email": "wrangler secret put RALLYUP_USER_EMAIL",
+    "secret:password": "wrangler secret put RALLYUP_USER_PASSWORD"
   },
   "devDependencies": {
     "wrangler": "^3.90.0"

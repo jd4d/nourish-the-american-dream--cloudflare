@@ -27,8 +27,15 @@ id = "REPLACE_WITH_KV_NAMESPACE_ID"
 
 # ── Non-secret config. Edit these without touching code. ──
 [vars]
+# Fixed display goal in dollars, or "auto" to use RallyUp's summed AmountGoal.
 GOAL = "5000000"
-RALLYUP_API_BASE = "https://api.rallyup.com"
-RALLYUP_CAMPAIGN_ID = "REPLACE_WITH_CAMPAIGN_ID"
+# "campaigns" (recommended): sum AmountRaised across the campaign IDs below —
+#   RallyUp's own total (auction winning bids + donations + fund-a-need + buy-now).
+# "auction": auction revenue only — sum of the current winning bid per item.
+REVENUE_SOURCE = "campaigns"
+RALLYUP_API_BASE = "https://go.rallyup.com"
+# Comma-separated campaign IDs to include (e.g. "1144" or "1144,1132").
+# REQUIRED in practice — without it, ALL org campaigns (incl. test ones) are summed.
+RALLYUP_CAMPAIGN_IDS = "REPLACE_WITH_CAMPAIGN_ID"
 # Comma-separated list of origins allowed to read the endpoint from the browser.
 ALLOWED_ORIGINS = "https://www.nourishtheamericandream.com,https://nourish-the-american-dream.webflow.io"

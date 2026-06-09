@@ -58,26 +58,33 @@ line).
 
 In `wrangler.toml` `[vars]`, fill in:
 
-- `RALLYUP_CAMPAIGN_ID` — your auction campaign id.
-- `GOAL` — defaults to `5000000`.
+- `RALLYUP_CAMPAIGN_IDS` — comma-separated campaign id(s) to include (e.g.
+  `"1144"` or `"1144,1132"`). **Set this** — without it, every campaign in the
+  org (including test ones) is summed. Find ids via `npm run dev` + a token, or
+  the RallyUp dashboard URL.
+- `REVENUE_SOURCE` — `"campaigns"` (default, recommended) or `"auction"`.
+- `GOAL` — `"5000000"`, or `"auto"` to use RallyUp's summed `AmountGoal`.
 - `ALLOWED_ORIGINS` — the site origin(s) allowed to read the endpoint.
 
 ### 3. Store the RallyUp secrets (production)
 
+These are RallyUp **account login** credentials (email + password) used to mint
+the API token. Prefer a dedicated, read-only RallyUp user over a personal admin
+login. They live only as encrypted Cloudflare secrets — never in the client.
+
 ```bash
-npm run secret:key          # paste your RallyUp API key
-npm run secret:secret       # paste your RallyUp API secret
+npm run secret:email        # paste the RallyUp user email
+npm run secret:password     # paste the RallyUp user password
 ```
 
-### 4. Confirm the RallyUp endpoints
+### 4. RallyUp endpoints — already confirmed
 
-In `src/index.js`, verify against your authenticated RallyUp v2 docs:
-
-- the `/v1/token` request shape and credential field names,
-- the endpoint that lists auction items (or the campaign-level total — see the
-  commented "PREFERRED" block in `getTotalRaised`, which is more accurate if
-  RallyUp exposes it),
-- the field holding each item's **current high bid**.
+See `RALLYUP_API.md`. Base URL `https://go.rallyup.com`; auth is `POST /v1/token`
+(OAuth2 password grant). Default mode sums `AmountRaised` from
+`GET /v2/api/listcampaigns`; auction mode sums winning `BidAmount` from
+`GET /v3/api/auctionBids`. The only unconfirmed detail is the token response's
+field name (its saved example was empty) — the Worker parses it defensively and
+logs a snippet if it can't find the token, so the first live run will reveal it.
 
 ## Local development & testing
 
