@@ -1,0 +1,12 @@
+# Local secrets for `wrangler dev` — NEVER commit real credentials.
+.dev.vars
+
+# Dependencies
+node_modules/
+
+# Wrangler local state (simulated KV, cache, logs)
+.wrangler/
+
+# OS / editor cruft
+.DS_Store
+*.log

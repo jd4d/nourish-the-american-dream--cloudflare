@@ -1,0 +1,6 @@
+# Copy this file to `.dev.vars` (which is gitignored) and fill in real values
+# for LOCAL development with `wrangler dev`. In production these two secrets are
+# stored in Cloudflare via `wrangler secret put` instead — they are NOT read
+# from this file in the cloud.
+RALLYUP_API_KEY="your-rallyup-api-key"
+RALLYUP_API_SECRET="your-rallyup-api-secret"

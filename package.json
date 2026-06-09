@@ -1,0 +1,20 @@
+{
+  "name": "auction-thermometer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Cloudflare Worker that fetches RallyUp auction totals on a schedule, caches them in KV, and serves them to the Nourish the American Dream site.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --test-scheduled",
+    "dev:remote": "wrangler dev --remote --test-scheduled",
+    "deploy": "wrangler deploy",
+    "cron:test": "curl -s 'http://localhost:8787/__scheduled?cron=0+*+*+*+*' && echo",
+    "tail": "wrangler tail",
+    "kv:create": "wrangler kv namespace create THERMOMETER",
+    "secret:key": "wrangler secret put RALLYUP_API_KEY",
+    "secret:secret": "wrangler secret put RALLYUP_API_SECRET"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}

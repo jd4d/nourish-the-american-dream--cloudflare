@@ -1,0 +1,34 @@
+# Cloudflare Worker config for the RallyUp auction thermometer.
+#
+# Two entry points live in src/index.js:
+#   - scheduled()  -> the cron PRODUCER. Calls RallyUp, computes the total, writes KV.
+#   - fetch()      -> the HTTP CONSUMER. Reads KV only. Never calls RallyUp.
+#
+# Anything secret (API key/secret) is NOT here — it goes in Cloudflare Secrets
+# (see README). Only non-secret config lives in [vars] below.
+
+name = "auction-thermometer"
+main = "src/index.js"
+compatibility_date = "2026-06-09"
+
+# ── Cron: the producer's heartbeat. "0 * * * *" = top of every hour. ──
+# Crank to "*/10 * * * *" (every 10 min) during the live auction if you want.
+# This is the ONLY thing that affects how often RallyUp is called — it is
+# completely independent of how much traffic the site gets.
+[triggers]
+crons = ["0 * * * *"]
+
+# ── KV: the shared store between cron (writes) and fetch (reads). ──
+# Create it once with `npm run kv:create`, then paste the printed id below.
+# For LOCAL dev (`npm run dev`) wrangler simulates KV on disk and ignores this id.
+[[kv_namespaces]]
+binding = "THERMOMETER"
+id = "REPLACE_WITH_KV_NAMESPACE_ID"
+
+# ── Non-secret config. Edit these without touching code. ──
+[vars]
+GOAL = "5000000"
+RALLYUP_API_BASE = "https://api.rallyup.com"
+RALLYUP_CAMPAIGN_ID = "REPLACE_WITH_CAMPAIGN_ID"
+# Comma-separated list of origins allowed to read the endpoint from the browser.
+ALLOWED_ORIGINS = "https://www.nourishtheamericandream.com,https://nourish-the-american-dream.webflow.io"
