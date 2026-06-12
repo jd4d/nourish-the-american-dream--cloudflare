@@ -4,9 +4,8 @@
 CREATE TABLE IF NOT EXISTS signatures (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,
   name       TEXT    NOT NULL,
-  city       TEXT,
-  state      TEXT,
-  created_at INTEGER NOT NULL   -- epoch milliseconds
+  title      TEXT,                -- optional free description ("CEO of n8n", "Future Astronaut")
+  created_at INTEGER NOT NULL     -- epoch milliseconds
 );
 
 -- id is already the primary key (indexed); the wall pages by `WHERE id > ? ORDER BY id`.

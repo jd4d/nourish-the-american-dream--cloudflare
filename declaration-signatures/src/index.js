@@ -1,12 +1,12 @@
 // Public "sign the Declaration" worker.
 //
-//   POST /sign         { name, city?, state? }  -> validate + store, returns the row
-//   GET  /count                                  -> { count }
-//   GET  /signatures?after=<id>&limit=<n>        -> { signatures: [...] } (oldest first)
+//   POST /sign         { name, title? }   -> validate + store, returns the row
+//   GET  /count                            -> { count }
+//   GET  /signatures?after=<id>&limit=<n>  -> { signatures: [...] } (oldest first)
 //
 // Storage is D1 (binding: DB). Validation is shape + blocklist only (validate.js).
 
-import { validateName } from "./validate.js";
+import { validateName, validateTitle } from "./validate.js";
 
 const MAX_PAGE = 200;
 const DEFAULT_PAGE = 100;
@@ -50,16 +50,17 @@ export default {
       const v = validateName(body?.name);
       if (!v.ok) return json({ error: v.reason }, 422, cors);
 
-      const city = (body.city ?? "").toString().trim().slice(0, 60) || null;
-      const state = (body.state ?? "").toString().trim().slice(0, 40) || null;
+      const t = validateTitle(body?.title);
+      if (!t.ok) return json({ error: t.reason }, 422, cors);
+
       const now = Date.now();
 
       const { meta } = await env.DB
-        .prepare("INSERT INTO signatures (name, city, state, created_at) VALUES (?, ?, ?, ?)")
-        .bind(v.name, city, state, now)
+        .prepare("INSERT INTO signatures (name, title, created_at) VALUES (?, ?, ?)")
+        .bind(v.name, t.title, now)
         .run();
 
-      return json({ id: meta.last_row_id, name: v.name, city, state }, 201, cors);
+      return json({ id: meta.last_row_id, name: v.name, title: t.title }, 201, cors);
     }
 
     // ── GET /count ──
@@ -76,7 +77,7 @@ export default {
         MAX_PAGE,
       );
       const { results } = await env.DB
-        .prepare("SELECT id, name, city, state FROM signatures WHERE id > ? ORDER BY id ASC LIMIT ?")
+        .prepare("SELECT id, name, title FROM signatures WHERE id > ? ORDER BY id ASC LIMIT ?")
         .bind(after, limit)
         .all();
       return json({ signatures: results ?? [] }, 200, cors);

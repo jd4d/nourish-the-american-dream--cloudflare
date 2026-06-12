@@ -22,6 +22,14 @@ export const WORDS = new Set([
   "porn", "nazi", "hitler", "rape", "rapist",
 ]);
 
+// Unambiguous profanity ROOTS — matched as a substring WITHIN a single token, so
+// inflections are caught ("fucking", "fucker", "bullshit", "shitty"). Only put
+// roots here that have NO innocent host word. NEVER add "cock" (Cockburn),
+// "cunt" (Scunthorpe), or "ass" (Cassandra) — those stay whole-token in WORDS.
+export const ROOTS = [
+  "fuck", "shit", "bitch", "slut", "whore", "asshole", "wank", "bollock",
+];
+
 export const SLURS = [
   // Severe slurs (substring match on the compacted form). Expand as needed.
   /nigger/, /nigga/, /faggot/, /retard/, /spic/, /chink/, /kike/,

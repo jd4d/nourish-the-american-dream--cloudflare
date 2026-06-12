@@ -4,7 +4,7 @@
 // We do NOT try to verify the name is real or actually theirs — only that it's
 // not junk and not offensive.
 
-import { WORDS, SLURS } from "./blocklist.js";
+import { WORDS, ROOTS, SLURS } from "./blocklist.js";
 
 const MIN_LEN = 2;
 const MAX_LEN = 60;
@@ -46,6 +46,9 @@ function isBlocked(norm) {
   for (const t of tokens) {
     if (WORDS.has(t)) return true;
     if (hasTriple(t) && WORDS_COLLAPSED.has(collapse(t))) return true;
+    // Unambiguous roots, substring within the token: catches "fucking", "shitty".
+    const ct = collapse(t);
+    if (ROOTS.some((r) => t.includes(r) || ct.includes(r))) return true;
   }
 
   // Despaced form catches spacing evasion: "f u c k" -> "fuck".
@@ -75,4 +78,31 @@ export function validateName(raw) {
   if (isBlocked(normalize(name))) return { ok: false, reason: "blocked" };
 
   return { ok: true, name };
+}
+
+// ── Optional free-text title ("CEO of n8n", "Future Astronaut", "Mom of three") ──
+// Same offensive filter as names, but a looser shape: numbers + a little more
+// punctuation are allowed (a name is a name; a title can be a phrase).
+const TITLE_MAX = 80;
+// Letters, numbers, space, and . , ' & ( ) @ / -  (hyphen last so it's literal).
+const TITLE_SHAPE = /^[\p{L}\p{N} .,'&()@/-]+$/u;
+
+// Returns { ok: true, title } where title may be null (absent/blank is allowed),
+// or { ok: false, reason } on rejection.
+export function validateTitle(raw) {
+  if (raw == null) return { ok: true, title: null };
+  if (typeof raw !== "string") return { ok: false, reason: "title_type" };
+
+  const title = raw.trim().replace(/\s+/g, " ");
+  if (title === "") return { ok: true, title: null };
+
+  if (title.length > TITLE_MAX) return { ok: false, reason: "title_length" };
+  if (!TITLE_SHAPE.test(title)) return { ok: false, reason: "title_shape" };
+  if (LINK.test(title)) return { ok: false, reason: "title_link" };
+
+  // normalize() undoes leetspeak, so numbers can't be used to smuggle profanity
+  // ("5h1t" -> "shit"). Whole-token matching keeps "Bass Player"/"Class of 99" safe.
+  if (isBlocked(normalize(title))) return { ok: false, reason: "title_blocked" };
+
+  return { ok: true, title };
 }
