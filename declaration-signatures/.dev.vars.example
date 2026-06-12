@@ -1,0 +1,5 @@
+# Local dev overrides for `wrangler dev`. Copy to `.dev.vars` (git-ignored).
+# This worker has no secrets — `.dev.vars` is only needed if you want to
+# override a [vars] value locally (e.g. loosen CORS while testing).
+
+# ALLOWED_ORIGINS="http://localhost:8787,http://127.0.0.1:5500"

@@ -1,0 +1,18 @@
+{
+  "name": "declaration-signatures",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that validates public 'sign the Declaration' submissions and stores them in D1 for the Nourish the American Dream site.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "tail": "wrangler tail",
+    "db:create": "wrangler d1 create declaration-signatures",
+    "db:init": "wrangler d1 execute declaration-signatures --local --file=./schema.sql",
+    "db:init:remote": "wrangler d1 execute declaration-signatures --remote --file=./schema.sql"
+  },
+  "devDependencies": {
+    "wrangler": "^3.90.0"
+  }
+}

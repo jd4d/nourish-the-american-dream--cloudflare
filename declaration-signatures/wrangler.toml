@@ -1,0 +1,26 @@
+# Cloudflare Worker config for the public "sign the Declaration" wall.
+#
+# One HTTP entry point lives in src/index.js (fetch handler):
+#   POST /sign         -> validate a name (shape + blocklist) and store it in D1
+#   GET  /count        -> total signatures (drives the live counter)
+#   GET  /signatures   -> paginated wall feed (cursor: ?after=<id>&limit=<n>)
+#
+# There are no secrets for this worker. All config below is non-secret.
+
+name = "declaration-signatures"
+main = "src/index.js"
+compatibility_date = "2026-06-12"
+
+# ── D1: the signatures store. ──
+# Create it once with `npm run db:create`, paste the printed database_id here,
+# then load the schema with `npm run db:init:remote` (and `npm run db:init`
+# for the local dev simulation).
+[[d1_databases]]
+binding = "DB"
+database_name = "declaration-signatures"
+database_id = "REPLACE_WITH_D1_DATABASE_ID"
+
+# ── Non-secret config. ──
+[vars]
+# Comma-separated origins allowed to call this worker from a browser.
+ALLOWED_ORIGINS = "https://www.nourishtheamericandream.com,https://nourish-the-american-dream.webflow.io"
