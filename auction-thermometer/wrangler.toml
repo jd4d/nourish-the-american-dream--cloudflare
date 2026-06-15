@@ -37,5 +37,8 @@ RALLYUP_API_BASE = "https://go.rallyup.com"
 # Comma-separated campaign IDs to include (e.g. "1144" or "1144,1132").
 # REQUIRED in practice — without it, ALL org campaigns (incl. test ones) are summed.
 RALLYUP_CAMPAIGN_IDS = "376761"
-# Comma-separated list of origins allowed to read the endpoint from the browser.
-ALLOWED_ORIGINS = "https://www.nourishtheamericandream.com,https://nourish-the-american-dream.webflow.io"
+# Comma-separated origins allowed to read the endpoint from a browser.
+# "https://*.domain" matches the apex, www, and any subdomain over https — so one
+# entry per root domain covers every connected variant. Add the Webflow staging
+# origin too. (Append more roots here if you connect additional domains.)
+ALLOWED_ORIGINS = "https://*.feedtheamericandream.com,https://*.feedtheamericandream.info,https://*.feedtheamericandream.net,https://*.feedtheamericandream.org,https://*.nourishtheamericandream.com,https://*.nourishtheamericandream.net,https://*.nourishtheamericandream.org,https://nourish-the-american-dream.webflow.io"
