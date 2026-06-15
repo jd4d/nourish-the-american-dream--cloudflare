@@ -23,7 +23,7 @@ crons = ["0 * * * *"]
 # For LOCAL dev (`npm run dev`) wrangler simulates KV on disk and ignores this id.
 [[kv_namespaces]]
 binding = "THERMOMETER"
-id = "REPLACE_WITH_KV_NAMESPACE_ID"
+id = "7a836dcbece74074881b5b5a6bd7c48f"
 
 # ── Non-secret config. Edit these without touching code. ──
 [vars]
