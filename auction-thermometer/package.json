@@ -12,7 +12,9 @@
     "tail": "wrangler tail",
     "kv:create": "wrangler kv namespace create THERMOMETER",
     "secret:email": "wrangler secret put RALLYUP_USER_EMAIL",
-    "secret:password": "wrangler secret put RALLYUP_USER_PASSWORD"
+    "secret:password": "wrangler secret put RALLYUP_USER_PASSWORD",
+    "secret:login": "wrangler secret put RALLYUP_LOGIN_KEY",
+    "secret:secret": "wrangler secret put RALLYUP_SECRET_KEY"
   },
   "devDependencies": {
     "wrangler": "^3.90.0"

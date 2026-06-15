@@ -1,10 +1,13 @@
-# Copy this file to `.dev.vars` (which is gitignored) and fill in real values
-# for LOCAL development with `wrangler dev`. In production these two secrets are
-# stored in Cloudflare via `wrangler secret put` instead — they are NOT read
-# from this file in the cloud.
+# Copy this file to `.dev.vars` (gitignored) and fill in real values for LOCAL
+# development with `wrangler dev`. In production these are stored in Cloudflare
+# via `wrangler secret put` (see package.json secret:* scripts) — NOT read from
+# this file in the cloud.
 #
-# These are RallyUp account login credentials, used to mint a 7-day API token.
-# Prefer a DEDICATED RallyUp user (read-only if possible) over a personal admin
-# login, since this credential is stored server-side and used unattended.
+# The RallyUp token call (POST /v1/token) needs TWO credential pairs:
+#   1) Your RallyUp USER login  -> sent as request headers
+#   2) The ORGANIZATION API Login + Secret (issued by RallyUp support)
+#      -> sent in the request body. These are NOT your user login.
 RALLYUP_USER_EMAIL="api-user@yourorg.org"
 RALLYUP_USER_PASSWORD="your-rallyup-password"
+RALLYUP_LOGIN_KEY="org-api-login-from-rallyup"
+RALLYUP_SECRET_KEY="org-api-secret-from-rallyup"

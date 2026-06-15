@@ -6,7 +6,8 @@
 //   fetch()      runs on every website hit. ONLY reads KV. Never calls RallyUp.
 //
 // RallyUp API (base https://go.rallyup.com), confirmed from the Postman collection:
-//   POST /v1/token            -> auth (OAuth2 password grant + user-email/password headers)
+//   POST /v1/token            -> auth: user-email/password HEADERS (your RallyUp
+//                                user login) + Org API login/secret in the BODY
 //   GET  /v2/api/listcampaigns-> { Result: { Items: [ {Id, AmountRaised, AmountGoal, ...} ] } }
 //   GET  /v3/api/auctionBids  -> [ { CampaignID, ItemId, BidAmount, BidStatus, ... } ]
 //
@@ -92,22 +93,35 @@ async function getTotalRaised(env) {
   return { raised, goal: auto ? goal : null };
 }
 
-// POST /v1/token — OAuth2 password grant. We mirror the Postman request exactly:
-// both the user-email/user-password headers AND the urlencoded grant body.
+// POST /v1/token — needs TWO credential pairs (confirmed from the Postman collection):
+//   • Headers  user-email / user-password  -> your RallyUp USER login
+//   • Body     username / password         -> the ORGANIZATION API Login / Secret
+//     (issued by RallyUp support; these are NOT your user login)
 // Minting fresh each cron run (a few dozen/day) avoids token-expiry bookkeeping.
 async function getToken(env) {
   const email = env.RALLYUP_USER_EMAIL;
   const password = env.RALLYUP_USER_PASSWORD;
-  if (!email || !password) throw new Error("Missing RALLYUP_USER_EMAIL / RALLYUP_USER_PASSWORD");
+  const loginKey = env.RALLYUP_LOGIN_KEY; // Organization API Login
+  const secretKey = env.RALLYUP_SECRET_KEY; // Organization API Secret
+  if (!email || !password || !loginKey || !secretKey) {
+    throw new Error(
+      "Missing one of RALLYUP_USER_EMAIL / RALLYUP_USER_PASSWORD / RALLYUP_LOGIN_KEY / RALLYUP_SECRET_KEY"
+    );
+  }
 
   const res = await fetch(`${env.RALLYUP_API_BASE}/v1/token`, {
     method: "POST",
     headers: {
-      "user-email": email,
+      "user-email": email, // RallyUp USER login
       "user-password": password,
       "Content-Type": "application/x-www-form-urlencoded",
     },
-    body: new URLSearchParams({ grant_type: "password", username: email, password }),
+    // Body carries the ORGANIZATION API credentials.
+    body: new URLSearchParams({
+      grant_type: "password",
+      username: loginKey,
+      password: secretKey,
+    }),
   });
 
   const raw = await res.text();
@@ -147,21 +161,47 @@ function parseIds(str) {
 }
 
 // ---------------------------------------------------------------------------
-// CORS: echo Allow-Origin only for callers on the wrangler.toml allow-list.
+// CORS: only echo Access-Control-Allow-Origin when the caller's Origin matches
+// the allow-list in wrangler.toml (ALLOWED_ORIGINS). Supports exact origins and
+// wildcard subdomains, e.g. "https://*.nourishtheamericandream.com".
+// Note: CORS is browser-enforced — it limits which sites can read this in a
+// browser, but the number is public, so non-browser clients (curl, no Origin)
+// can still read it. That's fine for a fundraising total.
 // ---------------------------------------------------------------------------
 function corsHeaders(request, env) {
-  const allowed = (env.ALLOWED_ORIGINS ?? "")
+  const patterns = (env.ALLOWED_ORIGINS ?? "")
     .split(",")
     .map((s) => s.trim())
     .filter(Boolean);
   const origin = request.headers.get("Origin") ?? "";
-  const allowOrigin = allowed.includes(origin) ? origin : allowed[0] ?? "*";
 
-  return {
+  const headers = {
     "Content-Type": "application/json",
-    "Access-Control-Allow-Origin": allowOrigin,
-    "Access-Control-Allow-Methods": "GET, OPTIONS",
     "Vary": "Origin",
     "Cache-Control": "public, max-age=60",
   };
+  if (origin && originAllowed(origin, patterns)) {
+    headers["Access-Control-Allow-Origin"] = origin;
+    headers["Access-Control-Allow-Methods"] = "GET, OPTIONS";
+  }
+  return headers;
+}
+
+function originAllowed(origin, patterns) {
+  let url;
+  try {
+    url = new URL(origin);
+  } catch {
+    return false;
+  }
+  const host = url.hostname.toLowerCase();
+  for (const p of patterns) {
+    if (p === origin) return true; // exact origin match
+    const m = p.match(/^(https?):\/\/\*\.(.+)$/); // wildcard: scheme://*.base.com
+    if (m && url.protocol === m[1] + ":") {
+      const base = m[2].toLowerCase();
+      if (host === base || host.endsWith("." + base)) return true;
+    }
+  }
+  return false;
 }

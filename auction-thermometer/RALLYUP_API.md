@@ -5,17 +5,21 @@ Fordyce's Workspace"). Base URL for everything: **`https://go.rallyup.com`**.
 
 ## Auth — `POST /v1/token`
 
-OAuth2 password grant. Mirror this exactly (the Worker sends both forms):
+Needs **two different credential pairs** (mirror this exactly):
 
-- Headers: `user-email: <email>`, `user-password: <password>`,
+- Headers: `user-email: <RallyUp user email>`, `user-password: <user password>`,
   `Content-Type: application/x-www-form-urlencoded`
-- Body (urlencoded): `grant_type=password`, `username=<email>`, `password=<password>`
+- Body (urlencoded): `grant_type=password`, `username=<Org API Login>`,
+  `password=<Org API Secret>`
 
-Returns a bearer token (valid ~7 days). The collection's saved example had an
-empty body, so the exact token field name is unconfirmed — the Worker parses it
-defensively (`access_token` / `token` / `Result` string / raw text). If the
-first live run logs "No token in response", read the logged snippet and pin the
-field.
+The **Organization API Login/Secret** (body) are issued by RallyUp support and
+are **not** your user login (which goes in the headers). Env vars:
+`RALLYUP_USER_EMAIL` / `RALLYUP_USER_PASSWORD` (headers) and `RALLYUP_LOGIN_KEY` /
+`RALLYUP_SECRET_KEY` (body).
+
+Confirmed live: the response is OAuth2 JSON — the token is in **`access_token`**
+(alongside `token_type`, `expires_in`, `OrganizationId`, `UserName`). Token is
+short-lived; the Worker mints a fresh one each cron run.
 
 Every data endpoint below is called with `Authorization: Bearer <token>`.
 
