@@ -11,6 +11,9 @@ name = "declaration-signatures"
 main = "src/index.js"
 compatibility_date = "2026-06-12"
 
+# Pin to the Nourish the American Dream Cloudflare account (NOT SummerEBT).
+account_id = "4c17d679f5d15db6eda3804eaeda81ce"
+
 # ── D1: the signatures store. ──
 # Create it once with `npm run db:create`, paste the printed database_id here,
 # then load the schema with `npm run db:init:remote` (and `npm run db:init`
@@ -18,9 +21,11 @@ compatibility_date = "2026-06-12"
 [[d1_databases]]
 binding = "DB"
 database_name = "declaration-signatures"
-database_id = "REPLACE_WITH_D1_DATABASE_ID"
+database_id = "39bb56e2-6e69-45ab-8322-53fea64c577c"
 
 # ── Non-secret config. ──
 [vars]
 # Comma-separated origins allowed to call this worker from a browser.
-ALLOWED_ORIGINS = "https://www.nourishtheamericandream.com,https://nourish-the-american-dream.webflow.io"
+ALLOWED_ORIGINS = "https://www.nourishtheamericandream.org,https://nourishtheamericandream.org,https://nourish-the-american-dream.webflow.io"
+# Salt for the per-IP hash used only for dedupe + rate limiting (not security-critical).
+IP_SALT = "ntad-decl-2026"

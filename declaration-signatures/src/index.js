@@ -6,10 +6,18 @@
 //
 // Storage is D1 (binding: DB). Validation is shape + blocklist only (validate.js).
 
-import { validateName, validateTitle } from "./validate.js";
+import { validateName, validateTitle, normalize } from "./validate.js";
 
 const MAX_PAGE = 200;
 const DEFAULT_PAGE = 100;
+const RATE_MAX = 5;            // max signatures per IP per window
+const RATE_WINDOW = 3600000;   // 1 hour, in ms
+
+// Salted SHA-256 of the IP — used only for dedupe + rate limiting, never stored raw.
+async function ipHashOf(ip, salt) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(ip + "|" + salt));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
 
 // ── CORS, locked to env.ALLOWED_ORIGINS ──────────────────────────────────────
 function corsHeaders(req, env) {
@@ -54,13 +62,36 @@ export default {
       if (!t.ok) return json({ error: t.reason }, 422, cors);
 
       const now = Date.now();
+      const ip = req.headers.get("CF-Connecting-IP") || "0.0.0.0";
+      const ipHash = await ipHashOf(ip, env.IP_SALT ?? "ntad");
+      const nameNorm = normalize(v.name);
 
-      const { meta } = await env.DB
-        .prepare("INSERT INTO signatures (name, title, created_at) VALUES (?, ?, ?)")
-        .bind(v.name, t.title, now)
-        .run();
+      // Rate limit: debounce double-submits (1 per minute) AND cap volume (5 per hour).
+      const rlMin = await env.DB
+        .prepare("SELECT COUNT(*) AS n FROM signatures WHERE ip_hash = ? AND created_at > ?")
+        .bind(ipHash, now - 60000).first();
+      if (rlMin && rlMin.n >= 1) return json({ error: "rate" }, 429, cors);
+      const rl = await env.DB
+        .prepare("SELECT COUNT(*) AS n FROM signatures WHERE ip_hash = ? AND created_at > ?")
+        .bind(ipHash, now - RATE_WINDOW).first();
+      if (rl && rl.n >= RATE_MAX) return json({ error: "rate" }, 429, cors);
 
-      return json({ id: meta.last_row_id, name: v.name, title: t.title }, 201, cors);
+      // Dedupe: same name from the same device can't be added twice.
+      const dup = await env.DB
+        .prepare("SELECT 1 AS x FROM signatures WHERE name_norm = ? AND ip_hash = ? LIMIT 1")
+        .bind(nameNorm, ipHash).first();
+      if (dup) return json({ error: "duplicate" }, 409, cors);
+
+      try {
+        const { meta } = await env.DB
+          .prepare("INSERT INTO signatures (name, title, name_norm, ip_hash, created_at) VALUES (?, ?, ?, ?, ?)")
+          .bind(v.name, t.title, nameNorm, ipHash, now)
+          .run();
+        return json({ id: meta.last_row_id, name: v.name, title: t.title }, 201, cors);
+      } catch {
+        // Unique-index backstop against a race on the dedupe check.
+        return json({ error: "duplicate" }, 409, cors);
+      }
     }
 
     // ── GET /count ──
