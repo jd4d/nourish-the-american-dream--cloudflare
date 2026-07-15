@@ -106,3 +106,38 @@ export function validateTitle(raw) {
 
   return { ok: true, title };
 }
+
+// ── ZIP (US) — required at the worker level, stored nullable in D1 ──
+// Internal-only field (never shown on the wall), so no blocklist — just shape.
+const ZIP_SHAPE = /^\d{5}(-\d{4})?$/;
+
+// Returns { ok: true, zip } or { ok: false, reason }. Unlike title/org this is
+// REQUIRED, so a missing/blank value is a rejection.
+export function validateZip(raw) {
+  if (typeof raw !== "string") return { ok: false, reason: "zip_missing" };
+  const zip = raw.trim();
+  if (zip === "") return { ok: false, reason: "zip_missing" };
+  if (!ZIP_SHAPE.test(zip)) return { ok: false, reason: "zip_shape" };
+  return { ok: true, zip };
+}
+
+// ── Optional free-text organization ("Acme Inc", "PTA of Lincoln Elementary") ──
+// Same filter/shape as a title; internal-only but still blocklist-checked to keep
+// the stored data clean. Returns { ok: true, org } where org may be null.
+const ORG_MAX = 80;
+
+export function validateOrg(raw) {
+  if (raw == null) return { ok: true, org: null };
+  if (typeof raw !== "string") return { ok: false, reason: "org_type" };
+
+  const org = raw.trim().replace(/\s+/g, " ");
+  if (org === "") return { ok: true, org: null };
+
+  if (org.length > ORG_MAX) return { ok: false, reason: "org_length" };
+  if (!TITLE_SHAPE.test(org)) return { ok: false, reason: "org_shape" };
+  if (LINK.test(org)) return { ok: false, reason: "org_link" };
+
+  if (isBlocked(normalize(org))) return { ok: false, reason: "org_blocked" };
+
+  return { ok: true, org };
+}

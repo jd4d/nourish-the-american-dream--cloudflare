@@ -20,6 +20,7 @@ export const WORDS = new Set([
   "wanker", "bollocks", "damn", "crap", "douche", "slut", "whore",
   "piss", "tit", "tits", "boob", "boobs", "penis", "vagina", "sex",
   "porn", "nazi", "hitler", "rape", "rapist",
+  "formaldehyde",
 ]);
 
 // Unambiguous profanity ROOTS — matched as a substring WITHIN a single token, so

@@ -1,12 +1,15 @@
 // Public "sign the Declaration" worker.
 //
-//   POST /sign         { name, title? }   -> validate + store, returns the row
-//   GET  /count                            -> { count }
-//   GET  /signatures?after=<id>&limit=<n>  -> { signatures: [...] } (oldest first)
+//   POST /sign  { name, zip, title?, org? }  -> validate + store, returns { id, name }
+//   GET  /count                              -> { count }
+//   GET  /names                              -> { names: [...], count } ALL names, edge-cached ~60s
+//   GET  /signatures?after=<id>&limit=<n>    -> { signatures: [...] } (oldest first)
 //
 // Storage is D1 (binding: DB). Validation is shape + blocklist only (validate.js).
+// zip/title/org are stored for internal use but NEVER returned by any endpoint —
+// the public wall shows names only.
 
-import { validateName, validateTitle, normalize } from "./validate.js";
+import { validateName, validateTitle, validateZip, validateOrg, normalize } from "./validate.js";
 
 const MAX_PAGE = 200;
 const DEFAULT_PAGE = 100;
@@ -39,8 +42,11 @@ const json = (data, status, cors) =>
     headers: { "Content-Type": "application/json", ...cors },
   });
 
+// Edge-cache key for the full /names payload (per-colo). Busted on every new sign.
+const namesKey = (url) => new Request(new URL("/names", url).toString());
+
 export default {
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     const url = new URL(req.url);
     const cors = corsHeaders(req, env);
 
@@ -60,6 +66,12 @@ export default {
 
       const t = validateTitle(body?.title);
       if (!t.ok) return json({ error: t.reason }, 422, cors);
+
+      const z = validateZip(body?.zip);
+      if (!z.ok) return json({ error: z.reason }, 422, cors);
+
+      const o = validateOrg(body?.org);
+      if (!o.ok) return json({ error: o.reason }, 422, cors);
 
       const now = Date.now();
       const ip = req.headers.get("CF-Connecting-IP") || "0.0.0.0";
@@ -84,10 +96,13 @@ export default {
 
       try {
         const { meta } = await env.DB
-          .prepare("INSERT INTO signatures (name, title, name_norm, ip_hash, created_at) VALUES (?, ?, ?, ?, ?)")
-          .bind(v.name, t.title, nameNorm, ipHash, now)
+          .prepare("INSERT INTO signatures (name, title, zip, org, name_norm, ip_hash, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)")
+          .bind(v.name, t.title, z.zip, o.org, nameNorm, ipHash, now)
           .run();
-        return json({ id: meta.last_row_id, name: v.name, title: t.title }, 201, cors);
+        // New signature -> drop the cached names list so the wall picks it up.
+        ctx.waitUntil(caches.default.delete(namesKey(url)));
+        // Only echo public fields — zip/title/org are internal-only.
+        return json({ id: meta.last_row_id, name: v.name }, 201, cors);
       } catch {
         // Unique-index backstop against a race on the dedupe check.
         return json({ error: "duplicate" }, 409, cors);
@@ -100,6 +115,27 @@ export default {
       return json({ count: row?.n ?? 0 }, 200, cors);
     }
 
+    // ── GET /names  (ALL names in one shot, oldest first; edge-cached ~60s) ──
+    if (req.method === "GET" && url.pathname === "/names") {
+      const cache = caches.default;
+      const key = namesKey(url);
+      const hit = await cache.match(key);
+      if (hit) {
+        const body = await hit.text();
+        return new Response(body, { headers: { "Content-Type": "application/json", "X-Cache": "HIT", ...cors } });
+      }
+      const { results } = await env.DB
+        .prepare("SELECT name FROM signatures ORDER BY id ASC")
+        .all();
+      const names = (results ?? []).map((r) => r.name);
+      const body = JSON.stringify({ names, count: names.length });
+      // Cache the bare body (no CORS headers — those are applied fresh per request).
+      ctx.waitUntil(cache.put(key, new Response(body, {
+        headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60" },
+      })));
+      return new Response(body, { headers: { "Content-Type": "application/json", "X-Cache": "MISS", ...cors } });
+    }
+
     // ── GET /signatures?after=<id>&limit=<n>  (cursor pagination, oldest first) ──
     if (req.method === "GET" && url.pathname === "/signatures") {
       const after = parseInt(url.searchParams.get("after") ?? "0", 10) || 0;
@@ -108,7 +144,7 @@ export default {
         MAX_PAGE,
       );
       const { results } = await env.DB
-        .prepare("SELECT id, name, title FROM signatures WHERE id > ? ORDER BY id ASC LIMIT ?")
+        .prepare("SELECT id, name FROM signatures WHERE id > ? ORDER BY id ASC LIMIT ?")
         .bind(after, limit)
         .all();
       return json({ signatures: results ?? [] }, 200, cors);
